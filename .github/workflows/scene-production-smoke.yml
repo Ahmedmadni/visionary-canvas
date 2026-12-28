@@ -33,8 +33,8 @@ jobs:
           git worktree add --detach "$baseline" 71bd890a9aacadb51a6043a98ad62b2e7d9ef43e
           cd "$baseline"
           bun install --frozen-lockfile
-          bun run build
-          bun run preview --host 127.0.0.1 --port 4173 > "$RUNNER_TEMP/original-preview.log" 2>&1 &
+          NITRO_PRESET=node-server bun run build
+          HOST=127.0.0.1 PORT=4173 node .output/server/index.mjs > "$RUNNER_TEMP/original-preview.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; cat "$RUNNER_TEMP/original-preview.log"' EXIT
           for i in $(seq 1 40); do
@@ -46,11 +46,12 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run build
+          NITRO_PRESET=node-server bun run build
       - name: Verify built desktop and mobile-width scene entry
         env:
           SMOKE_ORIGIN: http://127.0.0.1:4174
         run: |
-          bun run preview --host 127.0.0.1 --port 4174 > "$RUNNER_TEMP/fixed-preview.log" 2>&1 &
+          HOST=127.0.0.1 PORT=4174 node .output/server/index.mjs > "$RUNNER_TEMP/fixed-preview.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; cat "$RUNNER_TEMP/fixed-preview.log"' EXIT
           for i in $(seq 1 40); do
