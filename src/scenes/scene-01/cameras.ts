@@ -390,7 +390,7 @@ let registered = false;
 /**
  * Register the first keyframe of each shot as a named CameraRig preset
  * (desktop framing). Idempotent — safe to call from the scene
- * registration side effect.
+ * definition factory.
  */
 export function registerScene01Cameras(): void {
   if (registered) return;

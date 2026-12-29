@@ -1,0 +1,67 @@
+name: Scene production smoke
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  optimized-webgl-scene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SMOKE_ORIGIN: http://127.0.0.1:4173
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+      - name: Install isolated browser runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/scene-browser" --no-save --ignore-scripts playwright@1.58.2
+          node "$RUNNER_TEMP/scene-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          echo "SMOKE_PLAYWRIGHT_DIR=$RUNNER_TEMP/scene-browser" >> "$GITHUB_ENV"
+          echo "SMOKE_ARTIFACT_DIR=$RUNNER_TEMP/scene-smoke" >> "$GITHUB_ENV"
+      - name: Reproduce original optimized build defect
+        run: |
+          baseline="$RUNNER_TEMP/scene-original"
+          git worktree add --detach "$baseline" 71bd890a9aacadb51a6043a98ad62b2e7d9ef43e
+          cd "$baseline"
+          bun install --frozen-lockfile
+          NITRO_PRESET=node-server bun run build
+          HOST=127.0.0.1 PORT=4173 node .output/server/index.mjs > "$RUNNER_TEMP/original-preview.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat "$RUNNER_TEMP/original-preview.log"' EXIT
+          for i in $(seq 1 40); do
+            if curl --fail --silent "$SMOKE_ORIGIN/" > /dev/null; then break; fi
+            sleep 2
+          done
+          node "$GITHUB_WORKSPACE/scripts/scene-build-smoke.mjs" baseline
+      - name: Build proposed fix (frozen lockfile)
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          NITRO_PRESET=node-server bun run build
+      - name: Verify built desktop and mobile-width scene entry
+        env:
+          SMOKE_ORIGIN: http://127.0.0.1:4174
+        run: |
+          HOST=127.0.0.1 PORT=4174 node .output/server/index.mjs > "$RUNNER_TEMP/fixed-preview.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat "$RUNNER_TEMP/fixed-preview.log"' EXIT
+          for i in $(seq 1 40); do
+            if curl --fail --silent "$SMOKE_ORIGIN/" > /dev/null; then break; fi
+            sleep 2
+          done
+          node scripts/scene-build-smoke.mjs fixed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scene-production-smoke
+          path: ${{ runner.temp }}/scene-smoke
+          if-no-files-found: warn
